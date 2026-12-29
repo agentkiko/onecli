@@ -1688,7 +1688,7 @@
         "type": "object"
       },
       "ConnectSourceBody": {
-        "oneOf": [
+        "anyOf": [
           {
             "additionalProperties": false,
             "properties": {
@@ -1729,6 +1729,43 @@
             "required": [
               "provider",
               "pairingCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accessToken": {
+                "description": "A Secrets Manager machine account access token that can read one project and write nothing. Never shown again.",
+                "maxLength": 4096,
+                "pattern": "^0\\.[0-9a-f-]{36}\\.[^.:\\s]+:[A-Za-z0-9+/]{22}(==)?$",
+                "type": "string"
+              },
+              "projectId": {
+                "description": "The id of the one project the token reads. A token that reaches anything else is refused.",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "provider": {
+                "enum": [
+                  "bitwarden"
+                ],
+                "type": "string"
+              },
+              "region": {
+                "description": "Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there.",
+                "enum": [
+                  "eu",
+                  "us"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "accessToken",
+              "region",
+              "projectId"
             ],
             "type": "object"
           }
@@ -3735,7 +3772,7 @@
         "properties": {
           "source": {
             "additionalProperties": false,
-            "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
+            "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`, or `bw://<secret id>` for Secrets Manager. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
             "example": {
               "label": [
                 "Engineering",
@@ -3994,7 +4031,7 @@
               },
               "source": {
                 "additionalProperties": false,
-                "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
+                "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`, or `bw://<secret id>` for Secrets Manager. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
                 "example": {
                   "label": [
                     "Engineering",
@@ -4070,7 +4107,7 @@
               },
               "source": {
                 "additionalProperties": false,
-                "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
+                "description": "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.\n\n- `provider`: `onepassword` or `bitwarden`.\n- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`, or `bw://<secret id>` for Secrets Manager. `GET /v2/sources/{id}/entries` lists them.\n- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
                 "example": {
                   "label": [
                     "Engineering",

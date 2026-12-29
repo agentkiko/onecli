@@ -28,7 +28,10 @@ import {
   SOURCE_PROBLEMS,
   type SourceEntry,
 } from "../gateway-sources";
-import { SOURCE_REF_MAX_BYTES } from "../../validations/source-ref";
+import {
+  BITWARDEN_SECRET_ID,
+  SOURCE_REF_MAX_BYTES,
+} from "../../validations/source-ref";
 import {
   decodeCursor,
   encodeCursor,
@@ -136,29 +139,59 @@ export const sourceEntrySchema = z
 const trimmed = (min: number, max: number) =>
   z.string().trim().min(min).max(max);
 
+/** Bitwarden Secrets Manager, which a gateway with `BITWARDEN_SM=1` reads. */
+const bitwardenSecretsManagerSchema = z
+  .object({
+    provider: z.literal("bitwarden"),
+    accessToken: z
+      .string()
+      .trim()
+      .max(4096)
+      .regex(/^0\.[0-9a-f-]{36}\.[^.:\s]+:[A-Za-z0-9+/]{22}(==)?$/)
+      .openapi({
+        description:
+          "A Secrets Manager machine account access token that can read one project and write nothing. Never shown again.",
+      }),
+    region: z.enum(["eu", "us"]).openapi({
+      description:
+        "Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there.",
+    }),
+    projectId: z.string().regex(BITWARDEN_SECRET_ID).openapi({
+      description:
+        "The id of the one project the token reads. A token that reaches anything else is refused.",
+    }),
+  })
+  .strict();
+
+// One provider, two ways in: which one the gateway takes is its setting. A
+// plain union outside, as a discriminated one takes one shape per provider.
 export const connectSourceBodySchema = z
-  .discriminatedUnion("provider", [
-    z
-      .object({
-        provider: z.literal("onepassword"),
-        serviceAccountToken: trimmed(1, 4096).openapi({
-          description: "A 1Password service account token. Never shown again.",
-        }),
-      })
-      .strict(),
-    z
-      .object({
-        provider: z.literal("bitwarden"),
-        pairingCode: z
-          .string()
-          .trim()
-          .regex(/^[0-9a-fA-F]{64}_[0-9a-fA-F]{64}$/)
-          .openapi({
+  .union([
+    z.discriminatedUnion("provider", [
+      z
+        .object({
+          provider: z.literal("onepassword"),
+          serviceAccountToken: trimmed(1, 4096).openapi({
             description:
-              "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener.",
+              "A 1Password service account token. Never shown again.",
           }),
-      })
-      .strict(),
+        })
+        .strict(),
+      z
+        .object({
+          provider: z.literal("bitwarden"),
+          pairingCode: z
+            .string()
+            .trim()
+            .regex(/^[0-9a-fA-F]{64}_[0-9a-fA-F]{64}$/)
+            .openapi({
+              description:
+                "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener.",
+            }),
+        })
+        .strict(),
+    ]),
+    bitwardenSecretsManagerSchema,
   ])
   .openapi("ConnectSourceBody");
 

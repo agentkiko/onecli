@@ -38,6 +38,15 @@ const GATEWAY = "http://gateway.internal.test";
 const INTERNAL_SECRET = "internal".repeat(5);
 const OP_TOKEN = "ops_PLANTED-token-sources-7f2a-do-not-leak";
 const PAIRING = `${"a1".repeat(32)}_${"b2".repeat(32)}`;
+const SM_SECRET = "PLANTEDclientSecret";
+const SM_TOKEN = `0.0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c.${SM_SECRET}:${"A".repeat(22)}==`;
+const SM_PROJECT = "1f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c";
+const SECRETS_MANAGER = {
+  provider: "bitwarden",
+  accessToken: SM_TOKEN,
+  region: "eu",
+  projectId: SM_PROJECT,
+};
 const GATEWAY_WORDS = "vendor said: secret ops_PLANTED is wrong";
 
 type Db = typeof import("@onecli/db").db;
@@ -402,12 +411,57 @@ describe.skipIf(!PROOF_URL)("/v2 source writes (real PostgreSQL)", () => {
       expect(all).not.toContain(PAIRING);
     });
 
+    it("connects Bitwarden Secrets Manager with its token, region and project", async () => {
+      const res = await send("POST", `/vaults/${V1}/sources`, {
+        ...SECRETS_MANAGER,
+        accessToken: ` ${SM_TOKEN} `,
+      });
+      expect(res.status).toBe(201);
+      expect(await res.text()).not.toContain(SM_SECRET);
+      expect(gateway.calls.map((call) => call.body)).toEqual([
+        {
+          organizationId: ORG,
+          vaultId: V1,
+          provider: "bitwarden",
+          params: {
+            accessToken: SM_TOKEN,
+            region: "eu",
+            projectId: SM_PROJECT,
+          },
+        },
+      ]);
+      const audit = await db.auditLog.findMany({
+        where: { organizationId: ORG, resource: "source" },
+      });
+      expect(audit).toHaveLength(1);
+      expect(JSON.stringify(audit)).not.toContain(SM_SECRET);
+    });
+
+    it("a refused body never repeats the token", async () => {
+      const res = await send("POST", `/vaults/${V1}/sources`, {
+        ...SECRETS_MANAGER,
+        accessToken: `${SM_TOKEN}.x`,
+      });
+      expect(res.status).toBe(422);
+      expect(await res.text()).not.toContain(SM_SECRET);
+    });
+
     it("refuses a bad body before the gateway is asked", async () => {
       for (const body of [
         { provider: "onepassword", serviceAccountToken: "   " },
         { provider: "onepassword", pairingCode: PAIRING },
         { provider: "bitwarden", pairingCode: "not-a-code" },
         { provider: "bitwarden", pairingCode: PAIRING, extra: 1 },
+        { provider: "bitwarden" },
+        { ...SECRETS_MANAGER, pairingCode: PAIRING },
+        { ...SECRETS_MANAGER, extra: 1 },
+        { ...SECRETS_MANAGER, provider: "onepassword" },
+        { ...SECRETS_MANAGER, accessToken: "not-a-token" },
+        { ...SECRETS_MANAGER, accessToken: `1${SM_TOKEN.slice(1)}` },
+        { ...SECRETS_MANAGER, region: undefined },
+        { ...SECRETS_MANAGER, region: "self_hosted" },
+        { ...SECRETS_MANAGER, region: "https://example.com" },
+        { ...SECRETS_MANAGER, projectId: SM_PROJECT.toUpperCase() },
         { provider: "hashicorp", token: "x" },
       ]) {
         const res = await send("POST", `/vaults/${V1}/sources`, body);

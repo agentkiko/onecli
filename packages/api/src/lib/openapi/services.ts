@@ -370,7 +370,7 @@ const keySource = sourceInputSchema.meta({
     "Where the gateway reads the value instead of one kept here: an item in a secret manager connected to this vault. Needs vault manage.",
     "",
     "- `provider`: `onepassword` or `bitwarden`.",
-    "- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`. `GET /v2/sources/{id}/entries` lists them.",
+    "- `ref`: for onepassword `op://vault/item/field` or `op://vault/item/section/field`; for bitwarden `bw://<item id>/password` or `bw://<item id>/username`, or `bw://<secret id>` for Secrets Manager. `GET /v2/sources/{id}/entries` lists them.",
     "- `label`: up to 4 names to show for it, for example the vault, item and field. Each is kept trimmed and cut to 200 characters (ending in …), and an empty one is left out.",
   ].join("\n"),
   example: {

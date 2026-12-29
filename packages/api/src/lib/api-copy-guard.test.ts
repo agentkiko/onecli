@@ -58,6 +58,8 @@ const ALLOWED_FILES: Record<string, string> = {
   "apps/vertex-ai.ts": ANOTHER_PRODUCTS_WORD,
   "apps/webflow.ts": ANOTHER_PRODUCTS_WORD,
   "apps/x.ts": ANOTHER_PRODUCTS_WORD,
+  "lib/openapi/sources.ts":
+    "a Bitwarden Secrets Manager token reads one project of Bitwarden's",
   "lib/skills/gateway-skill.ts":
     "the skill names other products: Google Workspace, a Bitbucket workspace",
 };

@@ -33,6 +33,13 @@ const OP_FORBIDDEN = /[\u0000-\u001f\u007f?#]/u;
 /** An Agent Access item id. Bitwarden's are UUIDs, and the protocol keeps ids opaque. */
 const BW_ITEM_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
+/**
+ * A Secrets Manager id (a secret's or a project's): a UUID in lower case,
+ * its one accepted spelling, so a secret has one reference.
+ */
+export const BITWARDEN_SECRET_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /** The fields of a Bitwarden item a key can read. */
 export const BITWARDEN_FIELDS = ["password", "username"] as const;
 
@@ -55,10 +62,15 @@ const isOnePasswordRef = (ref: string): boolean => {
   );
 };
 
-/** `bw://<item id>/<password | username>`. */
+/**
+ * `bw://<item id>/<password | username>` (Agent Access), or
+ * `bw://<secret id>` (Secrets Manager).
+ */
 const isBitwardenRef = (ref: string): boolean => {
   if (!ref.startsWith("bw://")) return false;
-  const [item, field, ...rest] = ref.slice("bw://".length).split("/");
+  const named = ref.slice("bw://".length);
+  if (BITWARDEN_SECRET_ID.test(named)) return true;
+  const [item, field, ...rest] = named.split("/");
   return (
     rest.length === 0 &&
     item !== undefined &&

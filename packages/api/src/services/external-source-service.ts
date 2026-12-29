@@ -141,12 +141,22 @@ export type SourceConnectInput =
       provider: Extract<SourceProvider, "onepassword">;
       serviceAccountToken: string;
     }
-  | { provider: Extract<SourceProvider, "bitwarden">; pairingCode: string };
+  | { provider: Extract<SourceProvider, "bitwarden">; pairingCode: string }
+  | {
+      provider: Extract<SourceProvider, "bitwarden">;
+      accessToken: string;
+      region: "eu" | "us";
+      projectId: string;
+    };
 
-const connectParams = (input: SourceConnectInput): Record<string, string> =>
-  input.provider === "onepassword"
-    ? { serviceAccountToken: input.serviceAccountToken }
-    : { pairingCode: input.pairingCode };
+const connectParams = (input: SourceConnectInput): Record<string, string> => {
+  if (input.provider === "onepassword") {
+    return { serviceAccountToken: input.serviceAccountToken };
+  }
+  if ("pairingCode" in input) return { pairingCode: input.pairingCode };
+  const { accessToken, region, projectId } = input;
+  return { accessToken, region, projectId };
+};
 
 /**
  * Who may connect `provider` to a vault, settled before anything is
