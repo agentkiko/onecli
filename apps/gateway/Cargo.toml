@@ -49,9 +49,10 @@ ap-proxy-protocol = "0.11.0"
 async-trait = "0.1"
 aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-credential-types = "1"
-# Tests only: makes keys of the kinds rustls' aws-lc-rs provider loads, to
-# check which of them the gateway serves (ca::public). Same crate and
-# backend rustls already builds on.
+# Opens Bitwarden Secrets Manager's AES-CBC text (external-source), which
+# `ring` cannot. In tests, makes keys of the kinds rustls' aws-lc-rs provider
+# loads, to check which of them the gateway serves (ca::public). Same crate
+# and backend rustls already builds on.
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 # Without the `rustls` default feature, which builds the SDK's legacy
 # hyper 0.14 client and its old h2 and rustls copies. Requests already go

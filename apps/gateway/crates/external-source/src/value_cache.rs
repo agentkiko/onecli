@@ -64,11 +64,20 @@ impl Entry {
     }
 }
 
+/// A session's rest after a failure.
+#[derive(Clone, Copy)]
+struct Rest {
+    error: SourceError,
+    until: Instant,
+    /// Values kept are not served either ([`ValueCache::refuse`]).
+    over_values: bool,
+}
+
 pub(crate) struct ValueCache {
     ttl: Duration,
     entries: DashMap<Box<str>, Entry>,
     /// The failure the session rests on, and until when.
-    cooldown: Mutex<Option<(SourceError, Instant)>>,
+    cooldown: Mutex<Option<Rest>>,
     /// One fetch per reference at a time: who holds the turn asks the
     /// provider, everyone else waits and then reads what it kept.
     in_flight: SingleFlight,
@@ -124,6 +133,10 @@ impl ValueCache {
     /// What is kept for `source_ref` at `now`, or the failure the session
     /// rests on: `None` when the provider must be asked.
     fn kept(&self, source_ref: &SourceRef, now: Instant) -> Option<Result<Secret, SourceError>> {
+        let rest = self.rest_at(now);
+        if let Some(rest) = rest.filter(|rest| rest.over_values) {
+            return Some(Err(rest.error));
+        }
         if let Some(entry) = self.entries.get(source_ref.as_str()) {
             match &*entry {
                 Entry::Found { value, until } if *until > now => return Some(Ok(value.clone())),
@@ -131,7 +144,7 @@ impl ValueCache {
                 _ => {}
             }
         }
-        self.resting(now).map(Err)
+        rest.map(|rest| Err(rest.error))
     }
 
     /// Ask the provider and keep its answer by the rules above.
@@ -188,20 +201,46 @@ impl ValueCache {
 
     /// The failure the session rests on now, if any.
     pub(crate) fn resting(&self, now: Instant) -> Option<SourceError> {
-        let cooldown = self
-            .cooldown
+        self.rest_at(now).map(|rest| rest.error)
+    }
+
+    fn rest_at(&self, now: Instant) -> Option<Rest> {
+        self.cooldown
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        cooldown.filter(|(_, until)| *until > now).map(|(e, _)| e)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .filter(|rest| rest.until > now)
     }
 
     /// Rest the whole session on `error` for [`ERROR_COOLDOWN`].
+    /// A refusal ([`Self::refuse`]) in force stays one.
     pub(crate) fn rest(&self, error: SourceError, now: Instant) {
+        let mut cooldown = self
+            .cooldown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cooldown.is_some_and(|rest| rest.over_values && rest.until > now) {
+            return;
+        }
+        *cooldown = Some(Rest {
+            error,
+            until: now + ERROR_COOLDOWN,
+            over_values: false,
+        });
+    }
+
+    /// The source itself was refused: rest on `error` and drop every value
+    /// kept. None is served while the rest lasts, not even one a read
+    /// already under way keeps after this.
+    pub(crate) fn refuse(&self, error: SourceError, now: Instant) {
         *self
             .cooldown
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((error, now + ERROR_COOLDOWN));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Rest {
+            error,
+            until: now + ERROR_COOLDOWN,
+            over_values: true,
+        });
+        self.entries.clear();
     }
 
     /// End a rest early: the provider answered again.
@@ -305,6 +344,38 @@ mod tests {
             .await
             .expect("a value");
         assert_eq!(value, "sk-two");
+        assert_eq!(provider.asked(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_source_serves_no_value_not_even_one_kept_after() {
+        let cache = ValueCache::new(Duration::from_secs(300));
+        let provider = Provider::new();
+        let (kept, out) = (op_ref("op://v/i/kept"), op_ref("op://v/i/out"));
+        let ask = |r| cache.get_or_fetch_unverified(r, || provider.answer(Ok("sk-one")));
+        ask(&kept).await.expect("a value");
+
+        // Refused while `out` is being read, which then keeps its value.
+        let (read, ()) = tokio::join!(
+            cache.get_or_fetch_unverified(&out, || async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(Secret::new("sk-two"))
+            }),
+            async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                cache.refuse(SourceError::Rejected, Instant::now());
+            }
+        );
+        assert!(read.is_ok());
+        // A later, lesser failure does not lift it.
+        cache.rest(SourceError::Unavailable, Instant::now());
+        for r in [&kept, &out] {
+            assert_eq!(ask(r).await, Err(SourceError::Rejected));
+        }
+        assert_eq!(provider.asked(), 1);
+
+        tokio::time::advance(ERROR_COOLDOWN).await;
+        ask(&kept).await.expect("read again");
         assert_eq!(provider.asked(), 2);
     }
 

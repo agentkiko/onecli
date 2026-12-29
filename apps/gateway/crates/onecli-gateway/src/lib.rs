@@ -24,6 +24,7 @@ use tracing_subscriber::EnvFilter;
 use ca::CertificateAuthority;
 use context::{PolicyEngine, RefreshGate};
 use external_source::bitwarden::{BitwardenConfig, BitwardenSourceProvider};
+use external_source::bitwarden_sm::{BitwardenSmConfig, BitwardenSmSourceProvider};
 use external_source::onepassword::OnePasswordSourceProvider;
 use external_source::{ExternalSourceService, SourceProvider};
 use server::{Entrypoint, GatewayServer};
@@ -270,12 +271,25 @@ pub async fn run(mut hooks: Hooks) -> Result<()> {
     // here and its module in `external_source`.
     let proxy_url = std::env::var("BITWARDEN_PROXY_URL")
         .unwrap_or_else(|_| "wss://ap.lesspassword.dev".to_string());
-    let providers: Vec<Arc<dyn SourceProvider>> = vec![
-        Arc::new(OnePasswordSourceProvider::new(
-            pool.clone(),
-            Arc::clone(&crypto),
-        )),
-        Arc::new(
+    // Bitwarden is one of two: Secrets Manager when `BITWARDEN_SM` turns it
+    // on (a bad value stops the boot), else the Agent Access pairing.
+    let secrets_manager = BitwardenSmConfig::from_settings(
+        std::env::var("BITWARDEN_SM").ok().as_deref(),
+        std::env::var("BITWARDEN_SM_SERVER_URL").ok().as_deref(),
+    )?;
+    let bitwarden: Arc<dyn SourceProvider> = match secrets_manager {
+        Some(config) => {
+            info!("bitwarden sources read Secrets Manager");
+            if config.is_local_server() {
+                warn!("BITWARDEN_SM_SERVER_URL is set: Bitwarden's own servers are not used");
+            }
+            Arc::new(BitwardenSmSourceProvider::new(
+                config,
+                pool.clone(),
+                Arc::clone(&crypto),
+            )?)
+        }
+        None => Arc::new(
             BitwardenSourceProvider::new(
                 BitwardenConfig { proxy_url },
                 pool.clone(),
@@ -283,6 +297,13 @@ pub async fn run(mut hooks: Hooks) -> Result<()> {
             )
             .with_store(Arc::clone(&cache)),
         ),
+    };
+    let providers: Vec<Arc<dyn SourceProvider>> = vec![
+        Arc::new(OnePasswordSourceProvider::new(
+            pool.clone(),
+            Arc::clone(&crypto),
+        )),
+        bitwarden,
     ];
     // A value a destination refused is dropped on every process, through
     // the flush signal.

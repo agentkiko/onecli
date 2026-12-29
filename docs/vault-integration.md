@@ -63,6 +63,21 @@ When the listener stops, keys that read from Bitwarden send nothing until it run
 | --------------------- | --------------------------- | ------------------------------------------ |
 | `BITWARDEN_PROXY_URL` | `wss://ap.lesspassword.dev` | The relay the gateway reaches listeners by |
 
+### Bitwarden Secrets Manager
+
+A gateway with `BITWARDEN_SM=1` reads [Secrets Manager](https://bitwarden.com/products/secrets-manager/) instead of the Agent Access listener. It is one or the other: a connection made with one is not connected under the other, and its keys send nothing until the vault is connected again. The dashboard's form offers only the pairing code, so connect through the API:
+
+1. In Bitwarden, make a machine account that can **read one project** and nothing else, and an access token for it.
+2. Send `POST /v2/vaults/{id}/sources` with `{ "provider": "bitwarden", "accessToken": "0...", "region": "eu", "projectId": "<project id>" }`. `region` is `eu` or `us`, with no default, and the token is only ever sent there. A token that reaches another project, a secret shared with it directly, or that can write is refused with `connection_rejected`, and a refused connect leaves a working connection as it was. The gateway's log gives the reason as one fixed word (`scope_extra_project`, `scope_write`, `scope_shared_secret`, `sign_in_refused_check_token_and_region`).
+3. Point keys at secrets by id: `bw://<secret id>`, in lower case. Secrets are not listed or searched, so copy the id from Bitwarden.
+
+The token, its region and its project are sealed together. The gateway signs in again at least every 5 minutes of use, checks each time that the token still reaches that project alone, and keeps a value for 60 seconds at most (`SOURCE_VALUE_CACHE_SECS` can shorten this, not lengthen it). So a disconnect stops reads at once, a project taken from the machine account within about 2 minutes, and a revoked token within about 7.
+
+| Variable                  | Default | Description                                                                                                              |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `BITWARDEN_SM`            | off     | `1`: Bitwarden sources read Secrets Manager. `0` or unset: Agent Access. Anything else stops the gateway from starting   |
+| `BITWARDEN_SM_SERVER_URL` | unset   | Tests only: `http(s)://<loopback address>[:port]` in place of Bitwarden's servers. Self-hosted servers are not supported |
+
 ## 1Password
 
 1Password is reached through a Service Account token, through the API's 1Password SDK service. The token is sealed at rest. Grant the service account read access to the vaults the keys need, and nothing more.
@@ -90,6 +105,7 @@ Agent ──► Gateway CONNECT host:443
 | `apps/gateway/crates/external-source/src/value_cache.rs`          | The value cache, negative cache and error rest                          |
 | `apps/gateway/crates/external-source/src/onepassword.rs`          | The 1Password provider                                                  |
 | `apps/gateway/crates/external-source/src/bitwarden.rs`            | The Bitwarden provider                                                  |
+| `apps/gateway/crates/external-source/src/bitwarden_sm.rs`         | The Bitwarden Secrets Manager provider (`bitwarden_sm_api.rs`: calls)   |
 | `apps/gateway/crates/server/src/internal_sources.rs`              | The internal door the API calls                                         |
 | `apps/gateway/crates/proxy/src/source_refresh.rs`                 | Dropping a refused value                                                |
 | `packages/api/src/validations/source-ref.ts`                      | The reference grammar, as the API checks it                             |

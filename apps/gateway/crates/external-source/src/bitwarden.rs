@@ -34,7 +34,7 @@ use crate::bitwarden_db::{
     SharedPersist,
 };
 use crate::session::{Live, SessionState, Sessions};
-use crate::source_ref::{is_dot_segment, segments_after};
+use crate::source_ref::{is_dot_segment, is_uuid, segments_after};
 use crate::{
     Connected, EntryKind, EntryQuery, InvalidRef, Problem, SourceEntry, SourceError,
     SourceProvider, SourceRef, SourceStatus,
@@ -89,8 +89,13 @@ impl Field {
 
 /// `raw` when it is `bw://<item-id>/<field>`: an item id of 1 to 128
 /// characters from `[A-Za-z0-9._-]`, not `.` or `..`, and the field
-/// `password` or `username`.
+/// `password` or `username`. Also `bw://<secret id>`, a Secrets Manager
+/// secret by its lower-case UUID, which only [`crate::bitwarden_sm`] reads:
+/// this provider answers it as an invalid reference.
 pub fn parse_ref(raw: &str) -> Result<SourceRef, InvalidRef> {
+    if raw.strip_prefix("bw://").is_some_and(is_uuid) {
+        return Ok(SourceRef::checked(raw));
+    }
     let mut segments = segments_after(raw, "bw").ok_or(InvalidRef)?;
     let (Some(item), Some(field), None) = (segments.next(), segments.next(), segments.next())
     else {

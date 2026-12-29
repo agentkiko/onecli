@@ -1503,6 +1503,7 @@ dependencies = [
  "ap-proxy-client",
  "ap-proxy-protocol",
  "async-trait",
+ "aws-lc-rs",
  "base64",
  "cache",
  "crypto",

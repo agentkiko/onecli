@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 const PINNED: &[(&str, usize)] = &[
     ("apps", 2),
     ("dbproxy", 1),
-    ("external-source", 6),
+    ("external-source", 14),
     ("inject", 5),
     ("proxy", 15),
     ("secret", 1),

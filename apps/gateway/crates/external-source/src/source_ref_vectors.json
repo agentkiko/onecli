@@ -55,6 +55,10 @@
     {
       "provider": "bitwarden",
       "ref": "bw://.../password"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c"
     }
   ],
   "invalid": [
@@ -267,6 +271,71 @@
       "provider": "bitwarden",
       "ref": "bw://abc%2fx/password",
       "why": "percent in item id"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0F8C2A1E-6B1D-4A6E-9F3C-1D2E3F4A5B6C",
+      "why": "secret id in upper case"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e6b1d4a6e9f3c1d2e3f4a5b6c",
+      "why": "secret id not grouped"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6",
+      "why": "secret id too short"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c0",
+      "why": "secret id too long"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0g8c2a1e-6b1d-4a6e-9g3c-1d2e3g4a5b6c",
+      "why": "secret id not hexadecimal"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c/",
+      "why": "secret id with a trailing slash"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c?x",
+      "why": "secret id with a query"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c#x",
+      "why": "secret id with a fragment"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw:// 0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c",
+      "why": "secret id after a space"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c\n",
+      "why": "secret id with a line break"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://{0f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c}",
+      "why": "secret id in braces"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://%30f8c2a1e-6b1d-4a6e-9f3c-1d2e3f4a5b6c",
+      "why": "secret id percent-encoded"
+    },
+    {
+      "provider": "bitwarden",
+      "ref": "bw://0f8c2a1e6-b1d-4a6e-9f3c-1d2e3f4a5b6c",
+      "why": "secret id grouped wrong"
     }
   ]
 }

@@ -15,6 +15,8 @@
 
 pub mod bitwarden;
 pub mod bitwarden_db;
+pub mod bitwarden_sm;
+mod bitwarden_sm_api;
 pub mod onepassword;
 pub mod onepassword_api;
 mod session;
