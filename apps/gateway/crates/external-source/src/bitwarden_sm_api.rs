@@ -160,13 +160,15 @@ impl AccessToken {
         else {
             return None;
         };
-        if !is_uuid(id) || secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
+        // An id in upper case is the same id: lower case is what is sent.
+        let id = id.to_ascii_lowercase();
+        if !is_uuid(&id) || secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
             return None;
         }
         let seed = Zeroizing::new(BASE64.decode(seed).ok()?);
         let seed = Zeroizing::new(<[u8; 16]>::try_from(seed.as_slice()).ok()?);
         Some(Self {
-            client_id: id.to_string(),
+            client_id: id,
             client_secret: Secret::new(secret),
             key: SymmetricKey::from_token_seed(&seed)?,
         })
@@ -416,7 +418,12 @@ impl SmApi {
         let payload = token
             .key
             .open(&answer.encrypted_payload)
-            .map_err(unavailable)?;
+            .map_err(|why| match why {
+                // Bitwarden knows the token, and its key half (after the
+                // `:`) is another: mistyped, or cut and pasted wrong.
+                "bad_mac" => rejected("bad_mac_check_token"),
+                why => unavailable(why),
+            })?;
         let payload: Payload =
             serde_json::from_slice(&payload).map_err(|_| unavailable("bad_sign_in_answer"))?;
         let key = SymmetricKey::from_base64(&payload.encryption_key)
@@ -474,6 +481,8 @@ impl SmApi {
     }
 
     /// The value of secret `id`, only when it is still in `project` alone.
+    /// One that does not open is that secret's problem, not the source's:
+    /// the sign-in's own key did open, so the other secrets still read.
     pub(crate) async fn read(
         &self,
         session: &SignedIn,
@@ -489,7 +498,10 @@ impl SmApi {
         if !only(&answer.projects, project) {
             return Err(SmError::Failed(SourceError::NotFound, "scope_secret_moved"));
         }
-        session.key.open_text(&answer.value).map_err(unavailable)
+        session
+            .key
+            .open_text(&answer.value)
+            .map_err(|why| SmError::Failed(SourceError::NotFound, why))
     }
 
     async fn get<T: DeserializeOwned>(

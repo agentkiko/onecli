@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 
 use serde_json::json;
+use tokio::sync::Notify;
 
 use super::*;
 use crate::bitwarden::{BitwardenConfig, BitwardenConnectionData, BitwardenSourceProvider};
 use crate::bitwarden_sm_api::tests::{
-    token, token_with, FakeBitwarden, Reply, Route, OTHER_PROJECT, PROJECT, SECRET, VALUE,
+    token, token_with, unreadable_values, FakeBitwarden, Reply, Route, OTHER_PROJECT, PROJECT,
+    SECRET, VALUE,
 };
 use crate::test_support::{seed_workspace, test_crypto, test_pool};
 use crate::value_cache::ERROR_COOLDOWN;
@@ -445,6 +447,85 @@ async fn a_missing_secret_is_the_keys_problem_alone() {
         Err(SourceError::NotFound)
     );
     assert_eq!(scene.fake.world().seen.len(), asked);
+}
+
+/// One secret that does not open leaves the others reading, past the time a
+/// kept value would have hidden a rest of the whole source.
+#[tokio::test]
+async fn a_secret_that_does_not_open_is_that_keys_problem_alone() {
+    let Some(scene) = Scene::new("vsm12").await else {
+        return;
+    };
+    let gateway = scene.gateway();
+    let ids = scene.ten_secrets();
+    scene.connect(&gateway, &token()).await.expect("connected");
+    for ((value, reason), id) in unreadable_values().into_iter().zip(&ids) {
+        scene.fake.world().as_is.insert(id.clone(), value);
+        scene.read(&gateway, SECRET).await.expect("a value");
+        later(A_VALUE_LATER).await;
+        let asked = scene.fake.count(Route::Read);
+        for _ in 0..2 {
+            assert_eq!(
+                scene.read(&gateway, id).await,
+                Err(SourceError::NotFound),
+                "{reason}"
+            );
+        }
+        // Nothing is kept of the healthy one: Bitwarden is asked, and answers.
+        assert!(scene.read(&gateway, SECRET).await.expect(reason) == VALUE);
+        assert_eq!(scene.fake.count(Route::Read), asked + 2, "{reason}");
+        assert_eq!(gateway.status(&scene.vault).await, SourceStatus::CONNECTED);
+    }
+    // Mended, it reads again once the failure is forgotten.
+    scene.fake.world().as_is.clear();
+    later(A_VALUE_LATER).await;
+    scene.read(&gateway, &ids[0]).await.expect("a value");
+}
+
+/// A read already out when the source is refused gives nothing, even when
+/// its own answer is a good one.
+#[tokio::test]
+async fn a_read_that_ends_after_a_refusal_gives_nothing() {
+    let Some(scene) = Scene::new("vsm13").await else {
+        return;
+    };
+    let gateway = scene.gateway();
+    let ids = scene.ten_secrets();
+    scene.connect(&gateway, &token()).await.expect("connected");
+    let go = Arc::new(Notify::new());
+    scene.fake.world().held = Some((ids[0].clone(), Arc::clone(&go)));
+    let (late, ()) = tokio::join!(scene.read(&gateway, &ids[0]), async {
+        while scene.fake.count(Route::Read) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        scene.instead(Route::Read, Reply::Status(403));
+        assert_eq!(
+            scene.read(&gateway, &ids[1]).await,
+            Err(SourceError::Rejected)
+        );
+        go.notify_one();
+    });
+    assert_eq!(late, Err(SourceError::Rejected));
+}
+
+/// A token whose key half is not its own is refused, and nothing is stored.
+#[tokio::test]
+async fn a_token_with_another_key_half_is_refused_at_connect() {
+    let Some(scene) = Scene::new("vsm14").await else {
+        return;
+    };
+    let gateway = scene.gateway();
+    let good = token();
+    let (left, _) = good.split_once(':').expect("two halves");
+    let mangled = format!("{left}:{}", "A".repeat(22));
+    assert_eq!(
+        scene.connect(&gateway, &mangled).await,
+        Err(SourceError::Rejected)
+    );
+    assert_eq!(
+        gateway.status(&scene.vault).await,
+        SourceStatus::with_problem(Problem::NotConnected)
+    );
 }
 
 #[tokio::test]

@@ -84,6 +84,10 @@ pub(crate) struct World {
     /// Bearer tokens no longer taken by the API, by the sign-in that gave
     /// them, counted from 1.
     pub(crate) refused_bearers: Vec<usize>,
+    /// Secrets whose value is sent as it is here, not sealed.
+    pub(crate) as_is: HashMap<String, String>,
+    /// A secret whose answer, already made, is sent only once told.
+    pub(crate) held: Option<(String, Arc<Notify>)>,
     pub(crate) seen: Vec<Route>,
 }
 
@@ -115,6 +119,8 @@ impl FakeBitwarden {
             secrets: HashMap::from([(SECRET.into(), (VALUE.into(), vec![PROJECT.into()], false))]),
             instead: HashMap::new(),
             refused_bearers: Vec::new(),
+            as_is: HashMap::new(),
+            held: None,
             seen: Vec::new(),
         }));
         let asked = Arc::new(Notify::new());
@@ -170,15 +176,24 @@ async fn serve(mut stream: TcpStream, world: Arc<Mutex<World>>, asked: Arc<Notif
             }
         }
     };
-    let (status, body) = {
+    let (status, body, held) = {
         let mut world = world.lock().expect("the fake's world");
-        match answer(&request, &mut world) {
+        let (status, body) = match answer(&request, &mut world) {
             Reply::Status(status) => (status, String::from("a provider's own words")),
             Reply::Body(body) => (200, body),
             Reply::Hang => (0, String::new()),
-        }
+        };
+        let held = world
+            .held
+            .as_ref()
+            .filter(|(id, _)| request.starts_with(&format!("GET /api/secrets/{id} ")))
+            .map(|(_, told)| Arc::clone(told));
+        (status, body, held)
     };
     asked.notify_one();
+    if let Some(told) = held {
+        told.notified().await;
+    }
     if status == 0 {
         std::future::pending::<()>().await;
     }
@@ -244,7 +259,9 @@ fn answer(request: &str, world: &mut World) -> Reply {
             let id = path.trim_start_matches("/api/secrets/");
             match world.secrets.get(id) {
                 Some((value, projects, _)) => {
-                    Reply::Body(secret_body(id, ids(projects), &seal_value(value)).to_string())
+                    let sealed = world.as_is.get(id).cloned();
+                    let sealed = sealed.unwrap_or_else(|| seal_value(value));
+                    Reply::Body(secret_body(id, ids(projects), &sealed).to_string())
                 }
                 None => Reply::Status(404),
             }
@@ -269,6 +286,17 @@ fn sign_in_body(nth: usize) -> Value {
 
 pub(crate) fn seal_value(value: &str) -> String {
     org_key().seal(value.as_bytes())
+}
+
+/// Values that do not open as text, each with the word for it.
+pub(crate) fn unreadable_values() -> [(String, &'static str); 4] {
+    let sealed = seal_value(VALUE);
+    [
+        (token_key().seal(b"x"), "bad_mac"),
+        (sealed.replacen("2.", "7.", 1), "unknown_encryption_type"),
+        ("2.AAAA|AAAA".into(), "bad_encrypted_text"),
+        (org_key().seal(&[0xff, 0xfe]), "not_text"),
+    ]
 }
 
 pub(crate) fn secret_body(id: &str, projects: Value, value: &str) -> Value {
@@ -297,6 +325,12 @@ fn a_token_is_taken_in_its_one_shape_only() {
     let id = CLIENT;
     let seed = BASE64.encode(SEED);
     assert!(AccessToken::parse(&format!("0.{id}.s:{seed}")).is_some());
+    // An id in upper case is sent in lower case.
+    let upper = format!("0.{}.s:{seed}", "ABCDEF12-aaaa-4AAA-8aaa-ABCDEFABCDEF");
+    assert_eq!(
+        AccessToken::parse(&upper).expect("a token").client_id,
+        "abcdef12-aaaa-4aaa-8aaa-abcdefabcdef"
+    );
     let unpadded = seed.trim_end_matches('=');
     assert!(AccessToken::parse(&format!("0.{id}.s:{unpadded}")).is_some());
     for bad in [
@@ -552,13 +586,15 @@ async fn a_sign_in_answer_that_does_not_open_is_refused() {
         body[field] = value;
         Reply::Body(body.to_string())
     };
+    // Sealed with another key: the token's key half is not the one it had.
+    let reply = with("encrypted_payload", json!(seal_value("{}")));
+    fake.world().instead = HashMap::from([(Route::SignIn, reply)]);
+    assert_eq!(
+        sign_in(&fake).await.err(),
+        failed(SourceError::Rejected, "bad_mac_check_token")
+    );
     let short_key = json!({ "encryptionKey": BASE64.encode([1; 32]) }).to_string();
     for (reply, reason) in [
-        // Sealed with another key.
-        (
-            with("encrypted_payload", json!(seal_value("{}"))),
-            "bad_mac",
-        ),
         (
             with("encrypted_payload", json!("0.AAAA|AAAA")),
             "unknown_encryption_type",
@@ -700,17 +736,10 @@ async fn every_failed_read_has_its_row_of_the_error_table() {
             NotFound,
             "scope_secret_moved",
         ),
-        (
-            body(SECRET, &ours, &token_key().seal(b"x")),
-            Unavailable,
-            "bad_mac",
-        ),
-        (
-            body(SECRET, &ours, "plain text"),
-            Unavailable,
-            "unknown_encryption_type",
-        ),
     ];
+    for (value, reason) in unreadable_values() {
+        rows.push((body(SECRET, &ours, &value), NotFound, reason));
+    }
     for (reply, reason) in broken_replies() {
         rows.push((reply, Unavailable, reason));
     }

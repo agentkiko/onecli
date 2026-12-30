@@ -46,6 +46,8 @@ const seal = (key: Buffer, plain: string): string => {
 interface StoredSecret {
   value: string;
   projects: string[];
+  /** Sealed with a key that is not the organization's. */
+  forged?: boolean;
 }
 
 type Route = "signIn" | "projects" | "secrets" | "read";
@@ -174,7 +176,10 @@ const startFakeBitwarden = (value: string): Promise<FakeBitwarden> =>
             status: 200,
             body: JSON.stringify({
               ...listed(id, stored),
-              value: seal(orgKey, stored.value),
+              value: seal(
+                stored.forged === true ? randomBytes(64) : orgKey,
+                stored.value,
+              ),
               note: seal(orgKey, ""),
             }),
           };
@@ -493,7 +498,46 @@ describe("Bitwarden Secrets Manager, end to end", () => {
     }),
   );
 
-  // Each failure rests the source for a minute, so each has its scene.
+  scenario(
+    "a token whose key half is not its own is refused, and nothing is stored",
+    withSecretsManager(async (cx, { bw, gw }) => {
+      const [left] = bw.token.split(":");
+      const answer = await door(gw, cx, "connect", {
+        params: {
+          accessToken: `${left ?? ""}:${randomBytes(16).toString("base64")}`,
+          region: "self_hosted",
+          projectId: bw.project,
+        },
+      });
+      expect(answer.status).toBe(422);
+      expect(JSON.parse(answer.text)).toMatchObject({
+        error: { code: "CONNECTION_REJECTED" },
+      });
+      expect(gw.logs()).toContain("bad_mac_check_token");
+      const status = await door(gw, cx, "status");
+      expect(JSON.parse(status.text)).toEqual(NOT_CONNECTED);
+    }),
+  );
+
+  scenario(
+    "a secret that does not open leaves the other keys reading",
+    withSecretsManager(async (cx, { bw, value, gw, ask }) => {
+      const forged = randomUUID();
+      bw.secrets.set(forged, {
+        value: "sk-invented-forged",
+        projects: [bw.project],
+        forged: true,
+      });
+      expect((await connect(gw, cx, bw)).status).toBe(200);
+      const checked = await door(gw, cx, "check", { ref: `bw://${forged}` });
+      expect(JSON.parse(checked.text)).toEqual({ result: "not_found" });
+      expect(gw.logs()).toContain("bad_mac");
+      // Nothing is kept here, so this is a new read.
+      expect(await ask()).toBe(value);
+    }),
+  );
+
+  // Most of these rest the source for a minute, so each has its scene.
   const failures: [
     name: string,
     answer: (bw: FakeBitwarden) => FakeAnswer,
@@ -537,7 +581,7 @@ describe("Bitwarden Secrets Manager, end to end", () => {
         };
       },
       "bad_mac",
-      "unavailable",
+      "not_found",
     ],
   ];
   for (const [name, answer, reason, check] of failures) {
