@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Unofficial, temporary build.** This is OneCLI 3.5.1 with one addition: [Bitwarden Secrets Manager](docs/vault-integration.md#bitwarden-secrets-manager) as a source, off unless `BITWARDEN_SM=1`. It will be dropped when upstream ships its own. It is not affiliated with or endorsed by OneCLI or Bitwarden, and comes with no support. For the real project, go to [onecli/onecli](https://github.com/onecli/onecli).
+
 <p align="center">
   <img alt="OneCLI, the vault for agents. An agent sends a request, the gateway adds the key from a box in the vault, and the request goes out. The key never leaves the vault." src="assets/hero.gif" width="100%">
 </p>
