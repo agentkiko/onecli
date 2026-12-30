@@ -65,6 +65,8 @@ interface Gateway {
   entries: Record<string, unknown>[];
   entriesError: string | null;
   check: string;
+  /** Set to one way of connecting Bitwarden, and sent the other. */
+  otherBitwarden: boolean;
 }
 
 /** The stand-in gateway: what it was asked, and what it answers. */
@@ -75,6 +77,7 @@ const gateway: Gateway = {
   entries: [],
   entriesError: null,
   check: "found",
+  otherBitwarden: false,
 };
 
 /** A JSON body, read by a schema: no cast. */
@@ -108,6 +111,7 @@ const gatewayAnswer = async (action: string, body: Record<string, unknown>) => {
       if (params.serviceAccountToken === "rejected") {
         return refused(422, "CONNECTION_REJECTED");
       }
+      if (gateway.otherBitwarden) return refused(400, "INVALID_BODY");
       await db.vaultConnection.upsert({
         where: { workspaceId_provider: { workspaceId: vaultId, provider } },
         create: {
@@ -168,7 +172,9 @@ const errorOf = async (res: Response) =>
       z.object({
         error: z.object({
           code: z.string(),
-          details: z.array(z.object({ issue: z.string() })).optional(),
+          details: z
+            .array(z.object({ field: z.string(), issue: z.string() }))
+            .optional(),
         }),
       }),
     )
@@ -275,6 +281,7 @@ describe.skipIf(!PROOF_URL)("/v2 source writes (real PostgreSQL)", () => {
     gateway.entries = [];
     gateway.entriesError = null;
     gateway.check = "found";
+    gateway.otherBitwarden = false;
     await clean();
     const { vaultAccessProfileCreate } =
       await import("../../services/access-profile-service.js");
@@ -491,6 +498,64 @@ describe.skipIf(!PROOF_URL)("/v2 source writes (real PostgreSQL)", () => {
         ["create", "success"],
         ["create", "failure"],
       ]);
+    });
+
+    it("the way in the gateway is not set to is 422 not_accepted, recorded as failed", async () => {
+      gateway.otherBitwarden = true;
+      for (const body of [
+        { provider: "bitwarden", pairingCode: PAIRING },
+        SECRETS_MANAGER,
+      ]) {
+        await db.auditLog.deleteMany({ where: { organizationId: ORG } });
+        const res = await send("POST", `/vaults/${V1}/sources`, body);
+        expect(res.status).toBe(422);
+        const text = await res.text();
+        expect(text).not.toContain(GATEWAY_WORDS);
+        expect(text).not.toContain(SM_SECRET);
+        expect(JSON.parse(text)).toMatchObject({
+          error: { details: [{ field: "source", issue: "not_accepted" }] },
+        });
+        const audit = await db.auditLog.findMany({
+          where: { organizationId: ORG, resource: "source" },
+          orderBy: { createdAt: "asc" },
+        });
+        expect(audit.map((row) => [row.action, row.status])).toEqual([
+          ["create", "success"],
+          ["create", "failure"],
+        ]);
+      }
+    });
+
+    it("a refused body names the field that is wrong", async () => {
+      // Left out of the JSON that is sent.
+      const noRegion = { ...SECRETS_MANAGER, region: undefined };
+      for (const [body, fields] of [
+        [{ provider: "hashicorp", token: "x" }, ["provider"]],
+        [{}, ["provider"]],
+        [{ provider: "onepassword" }, ["serviceAccountToken"]],
+        [{ provider: "bitwarden" }, ["pairingCode"]],
+        [{ provider: "bitwarden", pairingCode: "x" }, ["pairingCode"]],
+        [noRegion, ["region"]],
+        [{ ...SECRETS_MANAGER, accessToken: "x" }, ["accessToken"]],
+        [{ provider: "bitwarden", region: "eu" }, ["accessToken", "projectId"]],
+      ] as const) {
+        const res = await send("POST", `/vaults/${V1}/sources`, body);
+        const { details } = await errorOf(res);
+        expect({ body, fields: details?.map((each) => each.field) }).toEqual({
+          body,
+          fields,
+        });
+      }
+      expect(gateway.calls).toEqual([]);
+    });
+
+    it("takes a token whose id is in upper case", async () => {
+      const [version = "", id = "", rest = ""] = SM_TOKEN.split(".");
+      const res = await send("POST", `/vaults/${V1}/sources`, {
+        ...SECRETS_MANAGER,
+        accessToken: [version, id.toUpperCase(), rest].join("."),
+      });
+      expect(res.status).toBe(201);
     });
 
     it("a gateway that cannot be reached is 503, and its row stays", async () => {

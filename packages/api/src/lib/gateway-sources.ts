@@ -84,6 +84,14 @@ const errorOf = async (res: Response): Promise<ServiceError> => {
         "connection_rejected",
         "The secret manager refused the connection. Check what you entered and try again.",
       );
+    case "INVALID_BODY":
+      // The gateway read it and did nothing. The API checked the shape, so
+      // it is the other of Bitwarden's two ways in than the gateway's.
+      return refusal(
+        "UNPROCESSABLE",
+        "not_accepted",
+        "The gateway did not accept what was sent. For Bitwarden, send what the gateway is set to use: a pairing code, or a Secrets Manager token.",
+      );
     case "RATE_LIMITED":
       return new ServiceError(
         "RATE_LIMITED",

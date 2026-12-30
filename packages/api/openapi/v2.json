@@ -1688,7 +1688,7 @@
         "type": "object"
       },
       "ConnectSourceBody": {
-        "anyOf": [
+        "oneOf": [
           {
             "additionalProperties": false,
             "properties": {
@@ -1714,35 +1714,19 @@
           {
             "additionalProperties": false,
             "properties": {
+              "accessToken": {
+                "description": "A Secrets Manager machine account access token that can read one project and write nothing. Never shown again. Only for a gateway that reads Secrets Manager, with accessToken, region and projectId together and no pairingCode.",
+                "maxLength": 4096,
+                "pattern": "^0\\.[0-9a-fA-F-]{36}\\.[^.:\\s]+:[A-Za-z0-9+/]{22}(==)?$",
+                "type": "string"
+              },
               "pairingCode": {
-                "description": "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener.",
+                "description": "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener. Required, unless the Secrets Manager fields are sent.",
                 "pattern": "^[0-9a-fA-F]{64}_[0-9a-fA-F]{64}$",
                 "type": "string"
               },
-              "provider": {
-                "enum": [
-                  "bitwarden"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "pairingCode"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "accessToken": {
-                "description": "A Secrets Manager machine account access token that can read one project and write nothing. Never shown again.",
-                "maxLength": 4096,
-                "pattern": "^0\\.[0-9a-f-]{36}\\.[^.:\\s]+:[A-Za-z0-9+/]{22}(==)?$",
-                "type": "string"
-              },
               "projectId": {
-                "description": "The id of the one project the token reads. A token that reaches anything else is refused.",
+                "description": "The id of the one project the token reads. A token that reaches anything else is refused. Only for a gateway that reads Secrets Manager, with accessToken, region and projectId together and no pairingCode.",
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                 "type": "string"
               },
@@ -1753,7 +1737,7 @@
                 "type": "string"
               },
               "region": {
-                "description": "Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there.",
+                "description": "Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there. Only for a gateway that reads Secrets Manager, with accessToken, region and projectId together and no pairingCode.",
                 "enum": [
                   "eu",
                   "us"
@@ -1762,10 +1746,7 @@
               }
             },
             "required": [
-              "provider",
-              "accessToken",
-              "region",
-              "projectId"
+              "provider"
             ],
             "type": "object"
           }
@@ -17884,7 +17865,7 @@
                 }
               }
             },
-            "description": "Not valid, or details[0].issue is connection_rejected: the secret manager refused what you entered."
+            "description": "Not valid, or details[0].issue is connection_rejected: the secret manager refused what you entered. not_accepted: the gateway is set to the other way of connecting Bitwarden."
           },
           "429": {
             "content": {

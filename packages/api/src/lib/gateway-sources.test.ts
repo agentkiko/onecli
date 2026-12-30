@@ -55,6 +55,7 @@ describe("gateway-sources", () => {
       [404, "NOT_CONNECTED", "CONFLICT"],
       [404, "NOT_FOUND", "NOT_FOUND"],
       [422, "NOT_SUPPORTED", "UNPROCESSABLE"],
+      [400, "INVALID_BODY", "UNPROCESSABLE"],
       [429, "RATE_LIMITED", "RATE_LIMITED"],
       [503, "UNAVAILABLE", "UNAVAILABLE"],
       [500, "SOMETHING_NEW", "UNAVAILABLE"],
@@ -100,6 +101,7 @@ describe("gateway-sources", () => {
     for (const [status, code] of [
       [422, "CONNECTION_REJECTED"],
       [404, "NOT_CONNECTED"],
+      [400, "INVALID_BODY"],
       [429, "RATE_LIMITED"],
     ] as const) {
       vi.stubGlobal("fetch", answer(status, { error: { code } }));

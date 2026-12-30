@@ -11,7 +11,10 @@ import {
   planSourceConnect,
   readPairedSource,
 } from "../../services/external-source-service";
-import type { VaultSourceView } from "../../services/external-source-service";
+import type {
+  SourceConnectInput,
+  VaultSourceView,
+} from "../../services/external-source-service";
 import { sourceCapabilities } from "../../services/source-providers";
 import {
   AUDIT_ACTIONS,
@@ -139,59 +142,102 @@ export const sourceEntrySchema = z
 const trimmed = (min: number, max: number) =>
   z.string().trim().min(min).max(max);
 
-/** Bitwarden Secrets Manager, which a gateway with `BITWARDEN_SM=1` reads. */
-const bitwardenSecretsManagerSchema = z
+type BitwardenConnect = Extract<SourceConnectInput, { provider: "bitwarden" }>;
+
+const SECRETS_MANAGER_ONLY =
+  "Only for a gateway that reads Secrets Manager, with accessToken, region and projectId together and no pairingCode.";
+
+/**
+ * One provider, two ways in: which one the gateway takes is its setting.
+ * One object for both, so an error names the field it is about. A union
+ * would name none.
+ */
+const connectBitwardenSchema = z
   .object({
     provider: z.literal("bitwarden"),
+    pairingCode: z
+      .string()
+      .trim()
+      .regex(/^[0-9a-fA-F]{64}_[0-9a-fA-F]{64}$/)
+      .optional()
+      .openapi({
+        description:
+          "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener. Required, unless the Secrets Manager fields are sent.",
+      }),
     accessToken: z
       .string()
       .trim()
       .max(4096)
-      .regex(/^0\.[0-9a-f-]{36}\.[^.:\s]+:[A-Za-z0-9+/]{22}(==)?$/)
+      .regex(/^0\.[0-9a-fA-F-]{36}\.[^.:\s]+:[A-Za-z0-9+/]{22}(==)?$/)
+      .optional()
       .openapi({
-        description:
-          "A Secrets Manager machine account access token that can read one project and write nothing. Never shown again.",
+        description: `A Secrets Manager machine account access token that can read one project and write nothing. Never shown again. ${SECRETS_MANAGER_ONLY}`,
       }),
-    region: z.enum(["eu", "us"]).openapi({
-      description:
-        "Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there.",
-    }),
-    projectId: z.string().regex(BITWARDEN_SECRET_ID).openapi({
-      description:
-        "The id of the one project the token reads. A token that reaches anything else is refused.",
-    }),
+    region: z
+      .enum(["eu", "us"])
+      .optional()
+      .openapi({
+        description: `Where the Bitwarden organization is: eu (bitwarden.eu) or us (bitwarden.com). The token is only ever sent there. ${SECRETS_MANAGER_ONLY}`,
+      }),
+    projectId: z
+      .string()
+      .regex(BITWARDEN_SECRET_ID)
+      .optional()
+      .openapi({
+        description: `The id of the one project the token reads. A token that reaches anything else is refused. ${SECRETS_MANAGER_ONLY}`,
+      }),
   })
-  .strict();
+  .strict()
+  .transform((body, ctx): BitwardenConnect => {
+    const { provider, pairingCode, accessToken, region, projectId } = body;
+    const missing = (field: string) =>
+      ctx.addIssue({
+        code: "invalid_type",
+        expected: "string",
+        path: [field],
+        input: undefined,
+      });
+    if (
+      accessToken === undefined &&
+      region === undefined &&
+      projectId === undefined
+    ) {
+      if (pairingCode !== undefined) return { provider, pairingCode };
+      missing("pairingCode");
+      return z.NEVER;
+    }
+    if (pairingCode !== undefined) {
+      ctx.addIssue({
+        code: "unrecognized_keys",
+        keys: ["pairingCode"],
+        input: undefined,
+      });
+      return z.NEVER;
+    }
+    if (
+      accessToken !== undefined &&
+      region !== undefined &&
+      projectId !== undefined
+    ) {
+      return { provider, accessToken, region, projectId };
+    }
+    if (accessToken === undefined) missing("accessToken");
+    if (region === undefined) missing("region");
+    if (projectId === undefined) missing("projectId");
+    return z.NEVER;
+  });
 
-// One provider, two ways in: which one the gateway takes is its setting. A
-// plain union outside, as a discriminated one takes one shape per provider.
 export const connectSourceBodySchema = z
-  .union([
-    z.discriminatedUnion("provider", [
-      z
-        .object({
-          provider: z.literal("onepassword"),
-          serviceAccountToken: trimmed(1, 4096).openapi({
-            description:
-              "A 1Password service account token. Never shown again.",
-          }),
-        })
-        .strict(),
-      z
-        .object({
-          provider: z.literal("bitwarden"),
-          pairingCode: z
-            .string()
-            .trim()
-            .regex(/^[0-9a-fA-F]{64}_[0-9a-fA-F]{64}$/)
-            .openapi({
-              description:
-                "The code `aac listen --psk` prints on the machine that runs the Bitwarden listener.",
-            }),
-        })
-        .strict(),
-    ]),
-    bitwardenSecretsManagerSchema,
+  .discriminatedUnion("provider", [
+    z
+      .object({
+        provider: z.literal("onepassword"),
+        serviceAccountToken: trimmed(1, 4096).openapi({
+          description: "A 1Password service account token. Never shown again.",
+        }),
+      })
+      .strict(),
+    connectBitwardenSchema,
   ])
   .openapi("ConnectSourceBody");
 
@@ -283,7 +329,7 @@ export const connectSourceRoute = v2Route({
     403: errorJson(NOT_MANAGED),
     404: errorJson("No such vault in this organization."),
     422: errorJson(
-      "Not valid, or details[0].issue is connection_rejected: the secret manager refused what you entered.",
+      "Not valid, or details[0].issue is connection_rejected: the secret manager refused what you entered. not_accepted: the gateway is set to the other way of connecting Bitwarden.",
     ),
     429: LIMITED,
     503: UNAVAILABLE,
