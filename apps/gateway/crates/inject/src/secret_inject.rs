@@ -15,6 +15,7 @@ use common::util;
 use crypto::CryptoService;
 use db::SecretHosts;
 use sqlx::PgPool;
+use zeroize::Zeroizing;
 
 /// Whether a secret's metadata marks it as an OAuth (ChatGPT session)
 /// credential. Missing/other metadata means api-key — the historical default
@@ -133,14 +134,13 @@ pub fn build_injections(
                     .and_then(|v| v.as_str());
 
                 let value = match value_format {
-                    Some("Basic {basicXAccessToken}") => {
-                        let mut header = String::from("Basic ");
-                        base64::engine::general_purpose::STANDARD.encode_string(
-                            format!("x-access-token:{decrypted_value}"),
-                            &mut header,
-                        );
-                        header
-                    }
+                    Some(GIT_BASIC_FORMAT) => match git_basic(decrypted_value) {
+                        Some(header) => header,
+                        None => {
+                            warn!("generic secret: the key has a character the Git form does not take");
+                            return vec![];
+                        }
+                    },
                     Some(fmt) => fmt.replace("{value}", decrypted_value),
                     None => decrypted_value.to_string(),
                 };
@@ -191,6 +191,29 @@ pub fn build_injections(
 
         _ => vec![],
     }
+}
+
+/// The one `valueFormat` that is read whole: Git over HTTPS wants the key as
+/// the password of a Basic credential. Braces in any other format are text.
+const GIT_BASIC_FORMAT: &str = "Basic {basicXAccessToken}";
+
+/// `Basic <base64 of x-access-token:key>`. `None` for a key with a
+/// control character, which `Bearer {value}` can't send either (encoded, a
+/// stray newline would go unseen), or a non-ASCII one: no Git token has any.
+fn git_basic(key: &str) -> Option<String> {
+    const USER: &str = "x-access-token:";
+    const SCHEME: &str = "Basic ";
+    if !key.bytes().all(|b| b == b'\t' || matches!(b, b' '..=b'~')) {
+        return None;
+    }
+    // Both buffers are sized first: one that grew would leave a copy behind.
+    let mut pair = Zeroizing::new(String::with_capacity(USER.len() + key.len()));
+    pair.push_str(USER);
+    pair.push_str(key);
+    let mut header = String::with_capacity(SCHEME.len() + pair.len().div_ceil(3) * 4);
+    header.push_str(SCHEME);
+    base64::engine::general_purpose::STANDARD.encode_string(pair.as_bytes(), &mut header);
+    Some(header)
 }
 
 /// The host-match patterns a secret of `secret_type` injects its credential on,
@@ -968,6 +991,53 @@ mod tests {
         let debug = format!("{injections:?}");
         assert!(!debug.contains("test-key"));
         assert!(!debug.contains(encoded));
+    }
+
+    /// The header a request gets for `format`, or `None` when it gets none.
+    fn header_for(format: &str, key: &str) -> Option<String> {
+        let config = serde_json::json!({"headerName": "Authorization", "valueFormat": format});
+        let rule = crate::InjectionRule {
+            path_pattern: "*".to_string(),
+            injections: build_injections("generic", key, Some(&config), None),
+            secret: None,
+            llm: None,
+            service: None,
+            allow_plain_http: false,
+        };
+        let mut headers = hyper::HeaderMap::new();
+        crate::apply_injections(&mut headers, &mut "/".to_string(), &[rule]);
+        let value = headers.get("authorization")?.to_str().expect("ascii");
+        Some(value.to_string())
+    }
+
+    #[test]
+    fn only_the_exact_git_form_is_encoded() {
+        for (format, sent) in [
+            (r#"{"k":"{value}"}"#, r#"{"k":"key"}"#),
+            ("Bearer {basicXAccessToken}", "Bearer {basicXAccessToken}"),
+            (
+                "Basic {basicXAccessToken}{value}",
+                "Basic {basicXAccessToken}key",
+            ),
+            ("basic {basicXAccessToken}", "basic {basicXAccessToken}"),
+        ] {
+            assert_eq!(header_for(format, "key").as_deref(), Some(sent));
+        }
+    }
+
+    /// Encoded, a key no header can carry would hide in valid Base64. The
+    /// Git form refuses what a bearer header refuses, and non-ASCII too.
+    #[test]
+    fn a_key_a_bearer_header_refuses_is_refused_in_the_git_form() {
+        for key in ["key", "k e\ty~", "key\n", "a\r\nb", "k\u{0}", "k\u{7f}", ""] {
+            let sent = |format| header_for(format, key).is_some();
+            assert_eq!(
+                sent("Basic {basicXAccessToken}"),
+                sent("Bearer {value}"),
+                "{key:?}"
+            );
+        }
+        assert_eq!(header_for("Basic {basicXAccessToken}", "chavé"), None);
     }
 
     #[test]

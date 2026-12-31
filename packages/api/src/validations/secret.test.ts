@@ -150,19 +150,18 @@ describe("injectionConfigSchema (the shared injection-config union)", () => {
   });
 });
 
+// `{value}` is the only hole. Any other brace is part of the header, except
+// in the one Git form, which the gateway reads whole.
 it.each([
+  '{"k":"{value}"}',
+  "Token {id} {value}",
   "Basic {unknown}",
-  "Bearer {value}{unknown}",
+  "Bearer {basicXAccessToken}",
   "Basic {basicXAccessToken}{value}",
   "Basic {basicXAccessToken",
-  "Bearer {basicXAccessToken}",
-])("refuses invalid header format %s", (valueFormat) => {
-  expect(
-    injectionConfigSchema.safeParse({
-      headerName: "Authorization",
-      valueFormat,
-    }).success,
-  ).toBe(false);
+])("accepts header format %s", (valueFormat) => {
+  const config = { headerName: "Authorization", valueFormat };
+  expect(injectionConfigSchema.parse(config)).toEqual(config);
 });
 
 describe("isPathSafeValue", () => {
