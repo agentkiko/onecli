@@ -18,7 +18,15 @@ const isValidRegex = (pattern: string): boolean => {
 const headerInjectionSchema = z
   .object({
     headerName: z.string().min(1),
-    valueFormat: z.string().optional(),
+    valueFormat: z
+      .string()
+      .refine(
+        (format) =>
+          format.trim() === "Basic {basicXAccessToken}" ||
+          !/[{}]/.test(format.replaceAll("{value}", "")),
+        { message: "Unknown header value placeholder" },
+      )
+      .optional(),
   })
   .strict();
 

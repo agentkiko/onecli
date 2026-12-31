@@ -133,6 +133,10 @@ describe("injection config type guards", () => {
 // param- and path-injected secret configs are accepted end to end.
 describe("injectionConfigSchema (the shared injection-config union)", () => {
   it.each([
+    [
+      "Git",
+      { headerName: "Authorization", valueFormat: "Basic {basicXAccessToken}" },
+    ],
     ["header", { headerName: "Authorization", valueFormat: "Bearer {value}" }],
     ["param", { paramName: "api_key", paramFormat: "{value}" }],
     ["path template", { pathTemplate: "/bot{value}" }],
@@ -144,6 +148,21 @@ describe("injectionConfigSchema (the shared injection-config union)", () => {
   ])("accepts a %s config", (_name, config) => {
     expect(injectionConfigSchema.safeParse(config).success).toBe(true);
   });
+});
+
+it.each([
+  "Basic {unknown}",
+  "Bearer {value}{unknown}",
+  "Basic {basicXAccessToken}{value}",
+  "Basic {basicXAccessToken",
+  "Bearer {basicXAccessToken}",
+])("refuses invalid header format %s", (valueFormat) => {
+  expect(
+    injectionConfigSchema.safeParse({
+      headerName: "Authorization",
+      valueFormat,
+    }).success,
+  ).toBe(false);
 });
 
 describe("isPathSafeValue", () => {

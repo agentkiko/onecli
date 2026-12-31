@@ -281,10 +281,11 @@ pub fn apply_injections_tracked(
         for injection in &rule.injections {
             match injection {
                 Injection::SetHeader { name, value } => {
-                    if let (Ok(header_name), Ok(header_value)) = (
+                    if let (Ok(header_name), Ok(mut header_value)) = (
                         HeaderName::from_bytes(name.as_bytes()),
                         HeaderValue::from_str(value.expose()),
                     ) {
+                        header_value.set_sensitive(true);
                         headers.insert(header_name, header_value);
                         applied += 1;
                     } else {
@@ -1719,6 +1720,7 @@ mod tests {
         let count = apply_injections(&mut headers, &mut "/v1/messages".to_string(), &rules);
         assert_eq!(count, 1);
         assert_eq!(headers.get("x-api-key").unwrap(), "sk-ant-123");
+        assert!(!format!("{headers:?}").contains("sk-ant-123"));
         // Original header preserved
         assert_eq!(headers.get("accept").unwrap(), "application/json");
     }

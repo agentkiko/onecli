@@ -40,6 +40,7 @@ export interface ServiceDetailsView extends ServiceView {
 const SCHEME = /^([A-Za-z][A-Za-z0-9-]{0,19}) \{value\}$/;
 
 const masked = (format: string | undefined): string => {
+  if (format?.trim() === "Basic {basicXAccessToken}") return `Basic ${MASK}`;
   const scheme = format === undefined ? null : SCHEME.exec(format.trim());
   return scheme ? `${scheme[1]} ${MASK}` : MASK;
 };

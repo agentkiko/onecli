@@ -21,6 +21,19 @@ describe("sentAsOf", () => {
     ).toBe(`x-key: ${MASK}`);
   });
 
+  it("shows only the Basic scheme for Git credentials", () => {
+    expect(
+      sentAsOf(
+        "generic",
+        {
+          headerName: "Authorization",
+          valueFormat: "Basic {basicXAccessToken}",
+        },
+        null,
+      ),
+    ).toBe(`Authorization: Basic ${MASK}`);
+  });
+
   it("shows dots only when a format holds more than a scheme word", () => {
     for (const valueFormat of [
       PLANTED,

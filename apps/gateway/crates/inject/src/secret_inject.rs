@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use crate::llm_choice::LlmKey;
 use crate::Injection;
 use anyhow::{Context, Result};
+use base64::Engine as _;
 use common::util;
 use crypto::CryptoService;
 use db::SecretHosts;
@@ -132,6 +133,14 @@ pub fn build_injections(
                     .and_then(|v| v.as_str());
 
                 let value = match value_format {
+                    Some("Basic {basicXAccessToken}") => {
+                        let mut header = String::from("Basic ");
+                        base64::engine::general_purpose::STANDARD.encode_string(
+                            format!("x-access-token:{decrypted_value}"),
+                            &mut header,
+                        );
+                        header
+                    }
                     Some(fmt) => fmt.replace("{value}", decrypted_value),
                     None => decrypted_value.to_string(),
                 };
@@ -939,6 +948,26 @@ mod tests {
                 value: "Bearer my-secret".to_string().into(),
             }
         );
+    }
+
+    #[test]
+    fn generic_git_basic_is_encoded_and_redacted() {
+        let config = serde_json::json!({
+            "headerName": "Authorization",
+            "valueFormat": "Basic {basicXAccessToken}"
+        });
+        let injections = build_injections("generic", "test-key", Some(&config), None);
+        let encoded = "eC1hY2Nlc3MtdG9rZW46dGVzdC1rZXk=";
+        assert_eq!(
+            injections,
+            vec![Injection::SetHeader {
+                name: "Authorization".into(),
+                value: format!("Basic {encoded}").into(),
+            }]
+        );
+        let debug = format!("{injections:?}");
+        assert!(!debug.contains("test-key"));
+        assert!(!debug.contains(encoded));
     }
 
     #[test]
