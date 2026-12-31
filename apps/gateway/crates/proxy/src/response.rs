@@ -336,6 +336,42 @@ pub fn invalid_proxy_target() -> Response<axum::body::Body> {
     })
 }
 
+/// The body of [`ambiguous_path`]. Echoes nothing of the path.
+fn ambiguous_path_json(refusal: crate::request_path::Refusal) -> serde_json::Value {
+    serde_json::json!({
+        "error": "ambiguous_path",
+        "message": format!(
+            "OneCLI refused this request before any rule was read: {}. Services differ on \
+             which route such a path names, so OneCLI can't tell which one would run. Send \
+             the path of the route you mean, without it.",
+            refusal.reason()
+        ),
+    })
+}
+
+/// 400 Bad Request: the path can be read as another route
+/// (`crate::request_path`). Nothing was judged, injected or dialed.
+pub fn ambiguous_path<S>(refusal: crate::request_path::Refusal) -> Response<ForwardBody<S>> {
+    decided(
+        Decision::Blocked,
+        with_no_retry(json_error(
+            StatusCode::BAD_REQUEST,
+            ambiguous_path_json(refusal),
+        )),
+    )
+}
+
+/// [`ambiguous_path`] with an axum body.
+pub fn ambiguous_path_axum(refusal: crate::request_path::Refusal) -> Response<axum::body::Body> {
+    decided(
+        Decision::Blocked,
+        with_no_retry(json_error_axum(
+            StatusCode::BAD_REQUEST,
+            ambiguous_path_json(refusal),
+        )),
+    )
+}
+
 /// 502 Bad Gateway — generic internal error (axum body).
 pub fn bad_gateway() -> Response<axum::body::Body> {
     json_error_axum(

@@ -312,6 +312,9 @@ async fn check_with(
         Some(query) => format!("{}?{query}", url.path()),
         None => url.path().to_string(),
     };
+    // Judged in the spelling the gateway would send. One it would refuse
+    // (`crate::request_path`) is no URL to check.
+    let path = crate::request_path::canonical(&path).map_err(|_| CheckFailure::InvalidUrl)?;
     let mut answer = decide(
         engine, session, request, &url, hostname, &path, cache, meter,
     )

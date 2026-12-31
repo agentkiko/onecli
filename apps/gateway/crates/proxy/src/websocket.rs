@@ -132,6 +132,30 @@ pub async fn handle_websocket(
         return Ok(context::hooks::app_access().refusal(&provider, "GET", &path, policy_host));
     }
 
+    // An encoded delimiter stays as sent, unless a service that decodes it
+    // would run a route the rules decide differently (`request_path`).
+    if super::request_path::decided_two_ways(policy_host, &path, |path| {
+        let secret_ids = inject::secret_ids_on_path(&rules.injection_rules, path);
+        let (decision, _) = policy_engine::preview_with_body(
+            proxy_ctx,
+            policy_host,
+            "GET",
+            path,
+            policy::ConditionBody::None,
+            has_injections,
+            policy::is_llm_host(host),
+            rules.winning_connection_id.as_deref(),
+            &secret_ids,
+            &rules.policy_rules_v2,
+        );
+        (decision, secret_ids)
+    }) {
+        let refusal = super::request_path::Refusal::EncodedDelimiter;
+        warn!(host = %policy_host, path = %log_path, reason = refusal.reason(), "ambiguous path; request not forwarded");
+        hooks::record_ambiguous_path(proxy_ctx, policy_host, "GET", &path);
+        return Ok(response::ambiguous_path(refusal));
+    }
+
     // The first-match engine over `policy_rules` is authoritative. WebSocket
     // blocks emit no telemetry today, so the matched rule is not attributed here
     // (allow-attribution for ws is out of scope) — only the decision is consumed.
@@ -236,6 +260,13 @@ pub async fn handle_websocket(
     let mut upstream_path = path.clone();
     let (injection_count, service_refs) =
         inject::apply_injections_tracked(&mut headers, &mut upstream_path, &injection_rules);
+    if let Some(refusal) = (upstream_path != path)
+        .then(|| super::request_path::reshaped(&upstream_path))
+        .flatten()
+    {
+        warn!(host = %policy_host, path = %log_path, reason = refusal.reason(), "a credential put in the path reshaped it; request not forwarded");
+        return Ok(response::ambiguous_path(refusal));
+    }
 
     // A stored AWS credential travels as the gateway's own headers, its secret
     // key included, until the HTTP lane signs the request with it. Nothing

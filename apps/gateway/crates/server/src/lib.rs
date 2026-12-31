@@ -1678,7 +1678,7 @@ impl Door<'_> {
 /// refusal, so the gateway's own answer to a clone, fetch or push is put in
 /// its words (`proxy::git_answer`).
 async fn serve_proxied(
-    req: Request<Incoming>,
+    mut req: Request<Incoming>,
     target: common::proxy_target::ProxyTarget,
     scheme: &'static str,
     credential: inject::ProxyCredential,
@@ -1686,6 +1686,12 @@ async fn serve_proxied(
     state: GatewayState,
     door: Door<'_>,
 ) -> Result<Response<axum::body::Body>, anyhow::Error> {
+    // First: everything below reads the path that is sent.
+    if let Err(refusal) = proxy::request_path::settle(&mut req) {
+        // No path: the refused one can carry anything.
+        warn!(peer = %peer_addr, host = %target.authority(), reason = refusal.reason(), "ambiguous path; request not forwarded");
+        return Ok(proxy::response::ambiguous_path_axum(refusal));
+    }
     // Only a git request's answer is put in git's words, so only a git
     // request keeps its method, path and remote past the request.
     let git = req.uri().path_and_query().and_then(|path| {

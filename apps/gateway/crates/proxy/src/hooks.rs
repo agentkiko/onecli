@@ -299,6 +299,23 @@ pub(crate) fn record_destination_refused(
     telemetry::on_request(meta.into_event());
 }
 
+/// Records a request refused for a path that could be read as another route
+/// (`crate::request_path`). Decided before anything was forwarded.
+pub(crate) fn record_ambiguous_path(
+    proxy_ctx: &ProxyContext,
+    host: &str,
+    method: &str,
+    path: &str,
+) {
+    let Some(mut meta) = request_meta(proxy_ctx, host, method, path, 400, 0) else {
+        return;
+    };
+    meta.decision = Some(telemetry::core::RequestDecision::Blocked {
+        rule_name: "Ambiguous path".to_string(),
+    });
+    telemetry::on_request(meta.into_event());
+}
+
 /// Records a cleartext refusal: a plain `http://` request that would
 /// have carried a credential not allowed over clear text. A 403 decided
 /// before anything was dialed, un-injected, so it needs its own decision to

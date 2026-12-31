@@ -41,6 +41,7 @@ pub mod refresh;
 pub mod relay;
 #[cfg(test)]
 mod release_check_pg_test;
+pub mod request_path;
 pub mod response;
 #[cfg(test)]
 mod secret_versions_pg_test;

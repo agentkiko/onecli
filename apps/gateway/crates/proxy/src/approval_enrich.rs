@@ -374,6 +374,8 @@ async fn read_names(
 /// agent-supplied extras. Read up to [`MAX_READ_BYTES`]: a longer answer is
 /// dropped as it streams, never held. No credential, no read.
 async fn fetch(ctx: &EnrichContext<'_>, origin: &str, path: &str) -> Option<Vec<u8>> {
+    // The path was judged as text: never send one that names another route.
+    super::request_path::canonical(path).ok()?;
     let mut req = ctx
         .http
         .get(format!("{origin}{path}"))

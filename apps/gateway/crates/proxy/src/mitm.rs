@@ -83,7 +83,7 @@ pub async fn mitm(
         .title_case_headers(true)
         .serve_connection(
             io,
-            service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+            service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
                 let host = host_owned.clone();
                 let client = http_client.clone();
                 let ws_tls = ws_connector.clone();
@@ -93,6 +93,18 @@ pub async fn mitm(
                 let engine = Arc::clone(&policy_engine);
                 let proxy_user_pin = proxy_user_pin.clone();
                 async move {
+                    // First: everything below reads the path that is sent.
+                    if let Err(refusal) = super::request_path::settle(&mut req) {
+                        let hostname = common::util::strip_port(&host);
+                        warn!(host = %host, reason = refusal.reason(), "ambiguous path; request not forwarded");
+                        super::hooks::record_ambiguous_path(
+                            &ctx,
+                            hostname,
+                            req.method().as_str(),
+                            req.uri().path(),
+                        );
+                        return Ok(response::ambiguous_path(refusal));
+                    }
                     let is_ws = super::websocket::is_websocket_upgrade(&req);
                     let service_id = connect::extract_service_id(req.headers());
                     let request_path = req.uri().path_and_query().map(|pq| pq.to_string());
